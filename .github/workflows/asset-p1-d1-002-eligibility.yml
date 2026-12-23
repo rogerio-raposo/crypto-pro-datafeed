@@ -1,0 +1,68 @@
+name: ASSET-P1-D1-002 metadata-only eligibility
+on:
+  push:
+    branches: [experiment/asset-p1-d1-002-eligibility]
+    paths: [".github/workflows/asset-p1-d1-002-eligibility.yml"]
+permissions:
+  contents: read
+jobs:
+  eligibility:
+    if: github.event.head_commit.message == 'ASSET-P1-D1-002 metadata-only preflight 2026-12-23'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: HEAD only, no candle data
+        shell: bash
+        run: |
+          python - <<'PY'
+          import concurrent.futures, datetime, hashlib, json, pathlib, time, urllib.request, urllib.error
+          assets = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT"]
+          windows = [
+              ("DEV","2021-01-01","2021-07-01"),("DEV","2022-06-01","2022-12-01"),
+              ("DEV","2023-01-01","2023-07-01"),("DEV","2023-07-01","2024-01-01"),
+              ("VAL","2025-01-01","2025-07-01"),("VAL","2025-07-01","2026-01-01"),
+              ("HOLDOUT","2026-01-01","2026-06-01"),("HOLDOUT","2026-06-01","2026-11-01")]
+          months = {}
+          for phase, start, end in windows:
+              s, e = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end)
+              d = s - datetime.timedelta(days=90)
+              while d < e:
+                  ym = d.strftime("%Y-%m")
+                  role = phase + ("_PREFIX" if d.replace(day=1) < s else "_SCORE")
+                  months.setdefault(ym,set()).add(role)
+                  d = (d.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+          def head(url):
+              for attempt in range(3):
+                  try:
+                      req=urllib.request.Request(url, method="HEAD", headers={"User-Agent":"CPS-ASSET-P1-D1-002-eligibility"})
+                      with urllib.request.urlopen(req, timeout=12) as r:
+                          return int(r.status)
+                  except urllib.error.HTTPError as e:
+                      if e.code not in (429,500,502,503,504): return int(e.code)
+                      status=int(e.code)
+                  except (OSError, urllib.error.URLError):
+                      status=0
+                  time.sleep(1+attempt)
+              return status
+          def check(item):
+              a,m = item
+              url=f"https://data.binance.vision/data/spot/monthly/klines/{a}/1h/{a}-1h-{m}.zip"
+              z,c=head(url),head(url+".CHECKSUM")
+              return {"asset":a,"month":m,"roles":sorted(months[m]),"zip_status":z,"checksum_status":c,"eligible":200<=z<300 and 200<=c<300}
+          matrix=[(a,m) for a in assets for m in sorted(months)]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+              rows=list(pool.map(check,matrix))
+          summary={a:{"required":len(months),"eligible":sum(r["eligible"] for r in rows if r["asset"]==a),"missing":[r["month"] for r in rows if r["asset"]==a and not r["eligible"]]} for a in assets}
+          result={"experiment_id":"ASSET-P1-D1-002","method":"HTTP_HEAD_ONLY","prefix_days":90,"windows":windows,"months":sorted(months),"archive_count":len(rows),"head_requests_minimum":2*len(rows),"rows":rows,"summary":summary,"all_eligible":all(r["eligible"] for r in rows)}
+          p=pathlib.Path("eligibility.json")
+          p.write_text(json.dumps(result,sort_keys=True,indent=2)+"\n",encoding="utf-8")
+          print(json.dumps({"archive_count":len(rows),"months":len(months),"summary":summary,"all_eligible":result["all_eligible"],"sha256":hashlib.sha256(p.read_bytes()).hexdigest()},sort_keys=True))
+          if not result["all_eligible"]: raise SystemExit(1)
+          PY
+      - name: Upload metadata evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asset-p1-d1-002-eligibility
+          path: eligibility.json
+          if-no-files-found: error
