@@ -1,4 +1,4 @@
-name: Asset CP141 bounded HEAD-only qualification
+name: Asset CP163 expanded universe bounded HEAD-only qualification
 on:
   push:
     branches: [experiment/asset-p1-d1-002-eligibility]
@@ -7,25 +7,25 @@ permissions:
   contents: read
 jobs:
   eligibility:
-    if: github.event.head_commit.message == 'ASSET CP141 bounded HEAD-only qualification 2027-01-01'
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'ASSET CP163 expanded universe bounded HEAD-only qualification 2027-01-01'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Exactly 64 HEAD attempts maximum, no archive bodies
+      - name: At most 176 HEAD attempts, no archive bodies
         shell: bash
         run: |
           python - <<'PY'
           import concurrent.futures, hashlib, json, pathlib, urllib.request, urllib.error
-          assets = ["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT"]
-          months = ["2021-07","2021-08","2021-09","2021-10","2021-11","2021-12","2022-01","2022-02"]
+          assets = ["BNBUSDT","ADAUSDT","DOTUSDT","UNIUSDT","THETAUSDT","LTCUSDT","LINKUSDT","BCHUSDT"]
+          months = ["2021-04","2021-05","2021-06","2021-07","2021-08","2021-09","2021-10","2021-11","2021-12","2022-01","2022-02"]
           matrix = [(a,m) for a in assets for m in months]
-          assert len(matrix) == len(set(matrix)) == 32
+          assert len(matrix) == len(set(matrix)) == 88
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl):
                   return None
           def head(url):
               try:
-                  req=urllib.request.Request(url, method="HEAD", headers={"User-Agent":"CPS-Asset-CP141-eligibility"})
+                  req=urllib.request.Request(url, method="HEAD", headers={"User-Agent":"CPS-Asset-CP163-expanded-eligibility"})
                   with urllib.request.build_opener(NoRedirect()).open(req, timeout=12) as r:
                       return int(r.status)
               except urllib.error.HTTPError as e:
@@ -39,18 +39,18 @@ jobs:
               return {"asset":a,"month":m,"zip_status":z,"checksum_status":c,"eligible":z==200 and c==200}
           with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
               rows=list(pool.map(check,matrix))
-          result={"scope":"CP141","method":"HTTP_HEAD_ONLY","assets":assets,"months":months,"head_attempts":2*len(rows),"rows":rows,"all_eligible":all(r["eligible"] for r in rows)}
-          p=pathlib.Path("eligibility-cp141.json")
+          result={"scope":"CP163_EXPANDED","method":"HTTP_HEAD_ONLY","assets":assets,"months":months,"head_attempts":2*len(rows),"rows":rows,"all_eligible":all(r["eligible"] for r in rows)}
+          p=pathlib.Path("eligibility-cp163-expanded.json")
           p.write_text(json.dumps(result,sort_keys=True,indent=2)+"\n",encoding="utf-8")
-          print("CP141_METADATA="+json.dumps(result,sort_keys=True,separators=(",",":")))
-          print("CP141_SHA256="+hashlib.sha256(p.read_bytes()).hexdigest())
+          print("CP163_METADATA="+json.dumps(result,sort_keys=True,separators=(",",":")))
+          print("CP163_SHA256="+hashlib.sha256(p.read_bytes()).hexdigest())
           if not result["all_eligible"]: raise SystemExit(1)
           PY
       - name: Upload metadata evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: asset-cp141-eligibility
-          path: eligibility-cp141.json
+          name: asset-cp163-expanded-eligibility
+          path: eligibility-cp163-expanded.json
           if-no-files-found: error
           retention-days: 7
